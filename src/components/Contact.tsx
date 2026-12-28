@@ -1,31 +1,27 @@
-import { useState, type FormEvent } from 'react'
-import { blog, contact, links, profile } from '../data'
-import { Heading, SectionHead, delay, externalProps } from './Rich'
-
-const strip = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '')
-
-const channels = [
-  { label: 'GitHub', handle: strip(links.github), href: links.github },
-  { label: 'LinkedIn', handle: strip(links.linkedin), href: links.linkedin },
-  { label: 'Email', handle: links.email, href: `mailto:${links.email}` },
-  { label: 'Phone', handle: links.phone, href: `tel:${links.phone.replace(/\s/g, '')}` },
-].filter((c) => c.handle)
+import { useState, type ChangeEvent, type FormEvent } from 'react'
+import { contact, links } from '../data/site'
+import { Icon, SocialLinks, Title } from './ui'
 
 type Status = 'idle' | 'sending' | 'sent' | 'error'
 
-export default function Contact() {
+function ContactForm() {
   const [form, setForm] = useState({ name: '', email: '', subject: '', message: '' })
   const [status, setStatus] = useState<Status>('idle')
 
-  const update = (key: keyof typeof form) => (e: { target: { value: string } }) =>
-    setForm({ ...form, [key]: e.target.value })
+  const field = (key: keyof typeof form) => ({
+    id: key,
+    name: key,
+    required: true,
+    value: form[key],
+    onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm({ ...form, [key]: e.target.value }),
+  })
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
 
     // No form backend configured: hand the message to the visitor's mail app
     if (!contact.formEndpoint) {
-      const body = `${form.message}\n\n— ${form.name} (${form.email})`
+      const body = `${form.message}\n\n${form.name} (${form.email})`
       window.location.href = `mailto:${links.email}?subject=${encodeURIComponent(form.subject)}&body=${encodeURIComponent(body)}`
       setStatus('sent')
       return
@@ -44,94 +40,73 @@ export default function Contact() {
     }
   }
 
-  return (
-    <section id="contact" className="section">
-      <div className="container">
-        <div className="reveal">
-          <SectionHead num={blog.show ? '05' : '04'} label="Contact" />
-        </div>
-        <div className="two-col">
-          <div className="reveal" style={delay(1)}>
-            <Heading lines={contact.heading} />
-            <p className="contact-intro">{contact.intro}</p>
-            <div className="contact-links">
-              {channels.map((c) => (
-                <a key={c.label} href={c.href} {...externalProps(c.href)} className="contact-link">
-                  <span className="label">{c.label}</span>
-                  <span className="handle">{c.handle}</span>
-                  <span className="arrow">↗</span>
-                </a>
-              ))}
-            </div>
-            {profile.openToWork && (
-              <div className="availability">
-                <div className="status">Open to opportunities</div>
-                <p>{contact.availability}</p>
-              </div>
-            )}
-          </div>
+  if (status === 'sent') {
+    return (
+      <div className="form-sent" role="status">
+        <h3>{contact.formEndpoint ? 'Message sent' : 'Almost there'}</h3>
+        <p>
+          {contact.formEndpoint
+            ? "Thanks for reaching out! I'll get back to you within 24 hours."
+            : `Your email app should have opened with the message ready to send. If it didn't, write to ${links.email}.`}
+        </p>
+        <button className="button button--outline" onClick={() => setStatus('idle')}>
+          Back to the form
+        </button>
+      </div>
+    )
+  }
 
-          <div className="reveal" style={delay(3)}>
-            {status === 'sent' ? (
-              <div className="form-success">
-                <div className="check">✓</div>
-                <h3>{contact.formEndpoint ? 'Message received' : 'Almost there'}</h3>
-                <p>
-                  {contact.formEndpoint
-                    ? "Thanks for reaching out! I'll get back to you within 24 hours."
-                    : 'Your email app should have opened with the message ready to send.'}
-                </p>
-              </div>
-            ) : (
-              <form className="form" onSubmit={onSubmit}>
-                <div className="form-row">
-                  <div className="field">
-                    <label htmlFor="name">Name</label>
-                    <input id="name" required value={form.name} onChange={update('name')} placeholder="Your name" />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="email">Email</label>
-                    <input
-                      id="email"
-                      type="email"
-                      required
-                      value={form.email}
-                      onChange={update('email')}
-                      placeholder="your@email.com"
-                    />
-                  </div>
-                </div>
-                <div className="field">
-                  <label htmlFor="subject">Subject</label>
-                  <input
-                    id="subject"
-                    required
-                    value={form.subject}
-                    onChange={update('subject')}
-                    placeholder="Internship, project, or just saying hello"
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="message">Message</label>
-                  <textarea
-                    id="message"
-                    required
-                    rows={6}
-                    value={form.message}
-                    onChange={update('message')}
-                    placeholder="Tell me about the opportunity or project..."
-                  />
-                </div>
-                {status === 'error' && (
-                  <p className="form-error">Something went wrong. Please email me directly at {links.email}.</p>
-                )}
-                <button type="submit" className="btn btn-primary" disabled={status === 'sending'}>
-                  {status === 'sending' ? 'Sending…' : 'Send message →'}
-                </button>
-              </form>
-            )}
-          </div>
+  return (
+    <form className="form" onSubmit={onSubmit}>
+      <div>
+        <label htmlFor="name">Name</label>
+        <input {...field('name')} autoComplete="name" />
+      </div>
+      <div>
+        <label htmlFor="email">Email</label>
+        <input {...field('email')} type="email" autoComplete="email" />
+      </div>
+      <div className="form-wide">
+        <label htmlFor="subject">Subject</label>
+        <input {...field('subject')} />
+      </div>
+      <div className="form-wide">
+        <label htmlFor="message">Message</label>
+        <textarea {...field('message')} rows={5} />
+      </div>
+      <div className="form-wide">
+        {status === 'error' && (
+          <p role="alert">Your message wasn't sent. Please try again, or write to {links.email}.</p>
+        )}
+        <button type="submit" className="button button--outline" disabled={status === 'sending'}>
+          {status === 'sending' ? 'Sending…' : 'Send message'} <Icon name="right" />
+        </button>
+      </div>
+    </form>
+  )
+}
+
+export default function Contact() {
+  return (
+    <section id="contact" className="container section split" aria-labelledby="contact-title">
+      <div className="reveal">
+        <Title id="contact-title" {...contact.heading} />
+        {/* The no-break space keeps the dot from starting a line */}
+        <p className="lead">{contact.text.replace(' · ', '\u00a0· ')}</p>
+        <div className="actions">
+          <a href={`mailto:${links.email}`} className="button button--primary">
+            Email me <Icon name="right" />
+          </a>
+          <a href={links.resume} download className="button button--outline">
+            Download resume
+          </a>
         </div>
+        <div className="actions">
+          <SocialLinks />
+        </div>
+      </div>
+      <div className="form-card reveal">
+        <ContactForm />
       </div>
     </section>
   )

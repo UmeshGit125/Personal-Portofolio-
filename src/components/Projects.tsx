@@ -1,109 +1,120 @@
-import type { CSSProperties } from 'react'
-import { links, projects, type FlowKind } from '../data'
-import { Heading, SectionHead, delay, externalProps, spotlight } from './Rich'
+import { useEffect, useRef, useState } from 'react'
+import { projects, type Project } from '../data/site'
+import Flow from './Flow'
+import Picture from './Picture'
+import { Eyebrow, Icon, Title } from './ui'
 
-const STEP_SECONDS = 0.7
+// Previous/next for a horizontally scrolling list, and whether each end is reached
+function useCarousel() {
+  const list = useRef<HTMLUListElement>(null)
+  const [atStart, setAtStart] = useState(true)
+  const [atEnd, setAtEnd] = useState(false)
 
-const legend: { kind: FlowKind; label: string }[] = [
-  { kind: 'io', label: 'input / output' },
-  { kind: 'ai', label: 'AI model' },
-  { kind: 'logic', label: 'logic' },
-  { kind: 'data', label: 'data store' },
-]
+  useEffect(() => {
+    const el = list.current!
+    const update = () => {
+      setAtStart(el.scrollLeft < 8)
+      setAtEnd(el.scrollLeft + el.clientWidth > el.scrollWidth - 8)
+    }
+    update()
+    el.addEventListener('scroll', update, { passive: true })
+    const resized = new ResizeObserver(update)
+    resized.observe(el)
+    return () => {
+      el.removeEventListener('scroll', update)
+      resized.disconnect()
+    }
+  }, [])
 
-// Pipeline diagram: steps light up one after another, like data flowing through
-function Flow({ steps }: { steps: { label: string; kind: FlowKind }[] }) {
-  const cycle = `${steps.length * STEP_SECONDS + 1.4}s`
+  const move = (direction: 1 | -1) => {
+    const el = list.current!
+    const [first, second] = el.children as unknown as HTMLElement[]
+    el.scrollBy({ left: direction * (second.offsetLeft - first.offsetLeft) })
+  }
+  return { list, atStart, atEnd, move }
+}
+
+function Card({ project, onOpen }: { project: Project; onOpen: () => void }) {
   return (
-    <div className="flow" style={{ '--cycle': cycle } as CSSProperties}>
-      <div className="flow-nodes">
-        {steps.map((s, i) => (
-          <div key={s.label} className="flow-step">
-            <span
-              className={`flow-node flow-node--${s.kind}`}
-              style={{ animationDelay: `${i * STEP_SECONDS}s` }}
-            >
-              {s.label}
-            </span>
-            {i < steps.length - 1 && (
-              <span className="flow-arrow" style={{ animationDelay: `${i * STEP_SECONDS + 0.35}s` }}>
-                →
-              </span>
-            )}
-          </div>
-        ))}
+    <li className="card reveal">
+      <div className="card-cover">
+        <Picture name={`projects/${project.slug}`} alt={project.coverAlt} width={1000} height={940} />
+        <span className="badge">{project.badge}</span>
+        <h3>
+          {/* The link or button is stretched over the whole card in the CSS */}
+          {project.link ? (
+            <a href={project.link} target="_blank" rel="noreferrer">
+              {project.title}<span className="sr-only"> on GitHub</span>
+            </a>
+          ) : (
+            <button onClick={onOpen} aria-haspopup="dialog">
+              {project.title}<span className="sr-only">, how it works</span>
+            </button>
+          )}
+        </h3>
+        <span className="card-icon"><Icon name={project.link ? 'upRight' : 'plus'} /></span>
       </div>
-      <div className="flow-legend">
-        {legend
-          .filter((l) => steps.some((s) => s.kind === l.kind))
-          .map((l) => (
-            <span key={l.kind} className={`flow-legend--${l.kind}`}>
-              {l.label}
-            </span>
-          ))}
-      </div>
-    </div>
+      <p>{project.text}</p>
+      <p className="card-stack">{project.stack.join(', ')}</p>
+    </li>
   )
 }
 
 export default function Projects() {
-  const githubHandle = links.github.replace(/^https?:\/\/(www\.)?/, '')
+  const { list, atStart, atEnd, move } = useCarousel()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [shown, setShown] = useState<Project | null>(null)
+
+  const open = (project: Project) => {
+    setShown(project)
+    dialog.current?.showModal()
+    dialog.current?.scrollTo(0, 0)
+  }
+  const close = () => dialog.current?.close()
 
   return (
-    <section id="projects" className="section">
-      <div className="container">
-        <div className="reveal">
-          <SectionHead num="03" label="Projects" />
-        </div>
-        <div className="split-head reveal" style={delay(1)}>
-          <Heading lines={projects.heading} />
-          <a href={links.github} target="_blank" rel="noreferrer" className="text-link">
-            {githubHandle} →
-          </a>
-        </div>
-
-        <div className="project-list">
-          {projects.items.map((p) => (
-            <article key={p.title} className="project reveal spotlight" {...spotlight(1.5)}>
-              {p.accent && <div className="accent-bar" />}
-              <div>
-                <div className="project-meta">
-                  <span className="tag tag--accent">{p.category}</span>
-                  {p.year && <span>{p.year}</span>}
-                </div>
-                <h3>{p.title}</h3>
-                <p className="project-desc">{p.description}</p>
-                <div className="tags">
-                  {p.tags.map((t) => (
-                    <span key={t} className="tag">
-                      {t}
-                    </span>
-                  ))}
-                </div>
-                {p.link && (
-                  <a href={p.link} {...externalProps(p.link)} className="muted-link">
-                    → View on GitHub
-                  </a>
-                )}
-              </div>
-              <div>
-                <div className="subhead">{p.image ? 'Preview' : 'How it works'}</div>
-                {p.image ? (
-                  <img className="project-image" src={p.image} alt={`${p.title} screenshot`} loading="lazy" />
-                ) : (
-                  <Flow steps={p.flow} />
-                )}
-                <div className="subhead">Key highlights</div>
-                <ul className="bullets">
-                  {p.bullets.map((b, i) => (
-                    <li key={i}>{b}</li>
-                  ))}
-                </ul>
-              </div>
-            </article>
-          ))}
+    <section id="projects" className="container section split split--third" aria-labelledby="projects-title">
+      <div className="reveal">
+        <Eyebrow>{projects.label}</Eyebrow>
+        <Title id="projects-title" {...projects.heading} />
+        <div className="carousel-buttons">
+          <button className="circle" aria-label="Previous project" aria-disabled={atStart} onClick={() => move(-1)}>
+            <Icon name="left" />
+          </button>
+          <button className="circle" aria-label="Next project" aria-disabled={atEnd} onClick={() => move(1)}>
+            <Icon name="right" />
+          </button>
         </div>
       </div>
+
+      <ul ref={list} className="cards">
+        {projects.items.map((project) => (
+          <Card key={project.slug} project={project} onOpen={() => open(project)} />
+        ))}
+      </ul>
+
+      {/* The outer element only catches clicks on the backdrop; Escape is built in */}
+      <dialog ref={dialog} className="modal" aria-labelledby="modal-title" onClick={(e) => e.target === e.currentTarget && close()}>
+        <div className="modal-body">
+          <button className="circle modal-close" onClick={close} aria-label="Close">
+            <Icon name="close" />
+          </button>
+          {shown && (
+            <>
+              <p className="badge">{shown.badge}</p>
+              <h2 id="modal-title">{shown.title}</h2>
+              <p>{shown.text}</p>
+              <h3>How it works</h3>
+              <Flow steps={shown.flow ?? []} />
+              <h3>Key highlights</h3>
+              <ul className="rows">
+                {shown.highlights?.map((highlight) => <li key={highlight}>{highlight}</li>)}
+              </ul>
+              <p className="card-stack">{shown.stack.join(', ')}</p>
+            </>
+          )}
+        </div>
+      </dialog>
     </section>
   )
 }
