@@ -1,21 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { links, profile } from '../data'
+import { chat, links, person } from '../data/site'
+import { Icon } from './ui'
 
 type Message = { role: 'user' | 'assistant'; content: string }
-
-const firstName = profile.nameLines[0]
-
-const SUGGESTIONS = [
-  `What has ${firstName} built?`,
-  'What is the tech stack?',
-  'Tell me about Souli',
-  `Is ${firstName} open to roles?`,
-]
-
-const GREETING: Message = {
-  role: 'assistant',
-  content: `Hi! I'm ${firstName}'s AI assistant. Ask me about ${firstName}'s projects, skills, experience or availability.`,
-}
 
 // Minimal formatting for model replies: **bold** and "- " bullet lines
 function bold(text: string) {
@@ -29,45 +16,42 @@ function bold(text: string) {
 }
 
 function Formatted({ text }: { text: string }) {
-  return (
-    <>
-      {text.split('\n').map((line, i) => {
-        const bullet = line.match(/^\s*[-*•]\s+(.*)/)
-        if (bullet) return <span key={i} className="chat-bullet">{bold(bullet[1])}</span>
-        if (!line.trim()) return <span key={i} className="chat-gap" />
-        return <span key={i} className="chat-line">{bold(line)}</span>
-      })}
-    </>
-  )
+  return text.split('\n').map((line, i) => {
+    const bullet = line.match(/^\s*[-*•]\s+(.*)/)
+    if (bullet) return <span key={i} className="chat-bullet">{bold(bullet[1])}</span>
+    if (!line.trim()) return <span key={i} className="chat-gap" />
+    return <span key={i} className="chat-line">{bold(line)}</span>
+  })
 }
-
-// Other components can open the chat with: window.dispatchEvent(new Event('open-chat'))
-export const openChat = () => window.dispatchEvent(new Event('open-chat'))
 
 export default function ChatWidget() {
   const [open, setOpen] = useState(false)
-  const [messages, setMessages] = useState<Message[]>([GREETING])
+  const [messages, setMessages] = useState<Message[]>([{ role: 'assistant', content: chat.greeting }])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
-  const listRef = useRef<HTMLDivElement>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const launcher = useRef<HTMLButtonElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const field = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    const onOpen = () => setOpen(true)
-    window.addEventListener('open-chat', onOpen)
-    return () => window.removeEventListener('open-chat', onOpen)
-  }, [])
-
-  useEffect(() => {
-    if (open) setTimeout(() => inputRef.current?.focus(), 150)
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    if (!open) return
+    // On a phone, focusing the text field would open the keyboard over the suggestions
+    const touch = window.matchMedia('(hover: none)').matches
+    ;(touch ? list : field).current?.focus()
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [open])
 
   useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight })
+    list.current?.scrollTo({ top: list.current.scrollHeight })
   }, [messages])
+
+  // Put keyboard focus back where the visitor left it
+  function close() {
+    setOpen(false)
+    setTimeout(() => launcher.current?.focus({ preventScroll: true }))
+  }
 
   async function ask(question: string) {
     const text = question.trim()
@@ -103,7 +87,10 @@ export default function ChatWidget() {
       }
       if (!reply) setReply("Sorry, I couldn't come up with an answer. Try rephrasing?")
     } catch (err) {
-      setReply(`⚠ ${(err as Error).message} You can also reach ${firstName} at ${links.email}.`)
+      // Browsers report a failed or dropped connection as a TypeError with a cryptic message
+      const reason =
+        err instanceof TypeError ? "I couldn't connect just now. Please try again in a moment." : (err as Error).message
+      setReply(`${reason} You can also reach ${person.firstName} at ${links.email}.`)
     } finally {
       setBusy(false)
     }
@@ -114,75 +101,61 @@ export default function ChatWidget() {
     ask(input)
   }
 
-  const showSuggestions = messages.length === 1
-
   return (
     <>
-      <button
-        className={`chat-launcher${open ? ' chat-launcher--hidden' : ''}`}
-        onClick={() => setOpen(true)}
-        aria-label={`Ask ${firstName}'s AI assistant`}
-      >
-        <span className="chat-launcher-dot" />
-        Ask my AI
+      <button ref={launcher} className="chat-launcher" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open} hidden={open}>
+        <Icon name="spark" size={18} />
+        {chat.button}
       </button>
 
-      <div className={`chat-panel${open ? ' chat-panel--open' : ''}`} role="dialog" aria-label="Chat with AI assistant" aria-hidden={!open}>
-        <div className="chat-panel-bar">
-          <i style={{ background: '#ff5f57' }} />
-          <i style={{ background: '#febc2e' }} />
-          <i style={{ background: '#28c840' }} />
-          <span>umesh-llm · ask me anything about {firstName}</span>
-          <button className="chat-close" onClick={() => setOpen(false)} aria-label="Close chat">
-            ✕
+      <div className="chat" role="dialog" aria-labelledby="chat-title" hidden={!open}>
+        <div className="chat-head">
+          <div>
+            <h2 id="chat-title">{chat.button}</h2>
+            <p>{chat.subtitle}</p>
+          </div>
+          <button className="circle" onClick={close} aria-label="Close chat">
+            <Icon name="close" />
           </button>
         </div>
 
-        <div className="chat-messages" ref={listRef} aria-live="polite">
-          {messages.map((m, i) => (
-            <div key={i} className={`chat-msg chat-msg--${m.role}`}>
-              {m.role === 'assistant' && <span className="chat-model">● umesh-llm</span>}
-              <p>
+        <div className="chat-messages" ref={list} aria-live="polite" aria-busy={busy} tabIndex={0} role="log" aria-label="Conversation">
+          {messages.map((m, i) => {
+            const waiting = busy && i === messages.length - 1
+            return (
+              <div key={i} className={`chat-message chat-message--${m.role}`}>
+                <span className="sr-only">{m.role === 'user' ? 'You: ' : 'Assistant: '}</span>
                 {m.role === 'assistant' ? <Formatted text={m.content} /> : m.content}
-                {busy && i === messages.length - 1 && m.role === 'assistant' && (
-                  m.content ? <span className="cursor">▍</span> : (
-                    <span className="chat-thinking chat-thinking--inline">
-                      <i />
-                      <i />
-                      <i />
-                    </span>
-                  )
+                {waiting && !m.content && (
+                  <span className="chat-dots" role="img" aria-label="Thinking"><i /><i /><i /></span>
                 )}
-              </p>
-            </div>
-          ))}
-          {showSuggestions && (
+              </div>
+            )
+          })}
+          {messages.length === 1 && (
             <div className="chat-suggestions">
-              {SUGGESTIONS.map((s) => (
-                <button key={s} onClick={() => ask(s)}>
-                  {s}
-                </button>
+              {chat.suggestions.map((s) => (
+                <button key={s} onClick={() => { list.current?.focus(); ask(s) }}>{s}</button>
               ))}
             </div>
           )}
         </div>
 
-        <form className="chat-input" onSubmit={onSubmit}>
-          <span className="chat-prompt">❯</span>
+        <form className="chat-form" onSubmit={onSubmit}>
           <input
-            ref={inputRef}
+            ref={field}
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder={`Ask about ${firstName}…`}
+            aria-label={`Ask about ${person.firstName}`}
+            placeholder={`Ask about ${person.firstName}…`}
             maxLength={500}
-            disabled={busy}
-            tabIndex={open ? 0 : -1}
+            autoComplete="off"
           />
-          <button type="submit" disabled={busy || !input.trim()} tabIndex={open ? 0 : -1}>
-            Send
+          <button type="submit" className="circle" disabled={busy || !input.trim()} aria-label="Send">
+            <Icon name="right" />
           </button>
         </form>
-        <p className="chat-disclaimer">AI-generated answers — verify important details with {firstName}.</p>
+        <p className="chat-note">{chat.disclaimer}</p>
       </div>
     </>
   )
